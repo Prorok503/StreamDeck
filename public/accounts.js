@@ -13,9 +13,16 @@ function accounts(){
     if(s==='yt')setting(b,'video','Ссылка или ID активной трансляции|Active stream URL or ID');
     if(a.configuration)el('p',b,a.configuration,'danger');
     const details=el('details',b);el('summary',details,t('Настройки OAuth|OAuth configuration'));
-    input(details,'Client ID',C[s]).readOnly=true;input(details,'Redirect URI',a.redirect).readOnly=true;
+    input(details,'Client ID',C[s]).readOnly=true;
+    let secret;
+    if(s==='yt'||s==='da'){
+      secret=input(details,'Client Secret (только для теста)|Client Secret (test only)','', 'password');
+      secret.autocomplete='off';
+      note(details,'Секрет используется только в памяти текущего входа и не сохраняется в settings.json. Для публичного релиза нужен защищённый backend.|The secret is kept only in memory for this sign-in and is not saved to settings.json. A protected backend is required for public release.');
+    }
+    input(details,'Redirect URI',a.redirect).readOnly=true;
     const r=row(b);
-    button(r,a.pending?'Начать заново|Retry':a.connected?'Переподключить|Reconnect':'Подключить|Connect',()=>call('connect',s),'primary');
+    button(r,a.pending?'Начать заново|Retry':a.connected?'Переподключить|Reconnect':'Подключить|Connect',()=>call('connect',s,secret?.value?.trim()||''),'primary');
     if(a.pending)button(r,'Отменить вход|Cancel sign-in',()=>call('cancel',s));
     if(a.connected){button(r,'Обновить соединение|Restart service',()=>call('resume',s));button(r,'Отключить|Disconnect',()=>call('stop',s,true),'danger')}
   }
