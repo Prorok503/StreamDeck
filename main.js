@@ -29,12 +29,12 @@ function signal(s,v){
   status[s]=v;notify('status',status);
   const normal=['online','off','connecting','offline'].includes(v);
   const stage=normal?v:v==='Video ID'?'video_id':v==='No active live chat'?'no_live_chat':'service_error';
-  const http=/HTTP (\d{3}) · [^·]+ · (\w+)/.exec(v);
+  const http=/HTTP (\\d{3}) · [^·]+ · (\\w+)/.exec(v);
   technical(normal?'info':'error',s,stage,http?{status:Number(http[1]),reason:http[2]}:undefined);
   push({source:{tw:'Twitch',yt:'YouTube',da:'DonationAlerts'}[s],type:'system',text:v});
 }
 svc=require('./lib/services').services({cfg:()=>cfg,token:auth.token,emotes,status:signal,push});
-function log(n,e,folder=dir){try{fs.mkdirSync(folder,{recursive:true});fs.appendFileSync(path.join(folder,n),JSON.stringify(e)+'\n')}catch(err){technical('error','storage','write',err)}}
+function log(n,e,folder=dir){try{fs.mkdirSync(folder,{recursive:true});fs.appendFileSync(path.join(folder,n),JSON.stringify(e)+'\\n')}catch(err){technical('error','storage','write',err)}}
 function push(raw){let e=clean(raw);if(e.type!=='system'){let s=stats[e.source]??={chat:0,events:0};s[e.type==='chat'?'chat':'events']++;notify('stats',stats)}if(cfg.logs)log('streamdesk.log',e,logger.directory());if(cfg.history&&e.type==='chat')log('history.jsonl',e);messages.push(e);if(messages.length>300)messages.shift();send({type:'item',e});cfg.pads.forEach((p,i)=>{if(matches(p,e))play(i)});if(e.type==='reward'&&e.source==='Twitch'&&cfg.rewardId&&cfg.rewardId===e.reward&&cfg.queue.length<100)try{enqueue(track(e.text))}catch(err){info(err)}}
 function enqueue(item){cfg.queue.push(item);playlist();if(item.kind==='YouTube'&&item.title==='YouTube · '+item.id)require('./lib/oauth').json('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+item.id)).then(x=>{if(x.title&&cfg.queue.includes(item)){item.title=String(x.title).slice(0,160);playlist()}}).catch(e=>technical('debug','yt','metadata',e))}
 function playlist(){if(cfg.queue[0]&&!cfg.queue[0].seq)cfg.queue[0].seq=rand();save();sync();notify('queue',cfg.queue)}
@@ -57,7 +57,7 @@ ipcMain.handle('action',async(ev,op,a,b)=>{
     case 'set':{let[k,f]=a.split('.');if(!Object.hasOwn(cfg,k)||['port','queue','pads','lists','dir','tw','yt','da'].includes(k))throw Error('Setting');let target=f?cfg[k]:cfg,name=f||k;if(!Object.hasOwn(target,name)||typeof target[name]!==typeof b||typeof b==='object')throw Error('Value');target[name]=b;save();if(k==='emotes')emotes(svc.id());if(k==='top')popup?.setAlwaysOnTop(b);if(f||k==='lang'||k==='musicVol')sync();return;}
     case 'listen':await listenWidgets(a);return server.url;
     case 'copy':clipboard.writeText(a==='write'?url(''):url(a));return;
-    case 'connect':platform();technical('info',a,'start');try{await authFlow.begin(a)}catch(e){technical('error',a,'start',e);throw Error(e.reason==='missing_client_secret'?e.message:'OAuth: '+(e.code||e.reason||'Проверьте настройки / Check settings'))}return;
+    case 'connect':platform();technical('info',a,'start');try{await authFlow.begin(a,{secret:String(b||'').trim()})}catch(e){technical('error',a,'start',e);throw Error(e.reason==='missing_client_secret'?e.message:'OAuth: '+(e.code||e.reason||'Проверьте настройки / Check settings'))}return;
     case 'cancel':platform();await authFlow.cancel(a);technical('info',a,'cancel');return;
     case 'resume':platform();return svc.start(a);
     case 'stop':{platform();await authFlow.cancel(a);svc.stop(a);if(b&&accounts[a]){const next={...accounts};delete next[a];persist(next)}return;}
