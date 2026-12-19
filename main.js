@@ -10,7 +10,7 @@ function write(n,v){fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(file(n+'
 const cfg=settings(read('settings.json',{}));Object.assign(cfg,ids);
 const key=read('urls.json',{view:rand(),write:rand()});let win,tray,server,popup,quitting=false,accounts={},svc,emo={},messages=[],stats={},status={},epoch=0;
 const save=()=>write('settings.json',cfg),url=id=>server.url+id,notify=(type,data)=>{if(win&&!win.isDestroyed())win.webContents.send('signal',{type,data})};
-const logger=createLogger({getDir:()=>cfg.dir||defaultDir,notify:e=>notify('logs',e)}),technical=logger.log;
+const logger=createLogger({getDir:()=>cfg.logDir||defaultDir,notify:e=>notify('logs',e)}),technical=logger.log;
 function info(e){technical('error','app','failed',e);notify('notice',e?.message||String(e))}
 function publicTrack({kind,title,id,album,seq}){return {kind,title,id,album,seq}}
 function snapshot(){return {type:'init',styles:{chat:cfg.chat,obs:cfg.obs,events:cfg.events,music:cfg.events},lang:cfg.lang,filters:cfg.filters,track:cfg.queue[0]?publicTrack(cfg.queue[0]):null,volume:cfg.musicVol,emo}}
