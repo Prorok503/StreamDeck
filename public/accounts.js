@@ -1,17 +1,9 @@
 "use strict";
 function accountCard(parent,service,name,sub){const box=card(parent,name,sub);box.classList.add("account");return box}
-function accountState(service,box){const s=S.auth?.[service]||{connected:false,name:"",permissions:[]};const badge=box.querySelector(".badge");if(badge){badge.textContent=s.connected?t("Подключено|Connected"):t("Не подключено|Not connected");badge.className="badge"+(s.connected?" ok":"")}}
+function accountState(service,box){const s=S.auth?.[service]||{connected:false,name:"",permissions:[]};const badge=box.querySelector('.badge');if(badge){badge.textContent=s.pending?t('Авторизация…|Signing in…'):s.connected?t('Подключено|Connected'):t('Не подключено|Not connected');badge.className='badge'+(s.connected?' ok':'')}}
 function accounts(){
-  const intro=card(root,"Аккаунты и доступ|Accounts & access","OAuth выполняется только на официальных страницах платформ. Доступы сохраняются в защищённом хранилище Windows.|OAuth opens only official platform pages. Tokens are stored in Windows protected storage.");
-  note(intro,"После входа браузер вернётся в Live Stream Control через локальный callback. Права запрашиваются по выбранным функциям.|After sign-in, the browser returns through the local callback. Permissions follow the selected features.");
-  const list=[['tw','Twitch','Чат и выбранные события|Chat and selected events'],['yt','YouTube Live','Активный чат трансляции|Active live chat'],['da','DonationAlerts','Новые пожертвования|New donations']];
-  for(const [service,name,sub] of list){
-    const box=accountCard(root,name,sub),badge=el('span',box.firstChild,null,'badge');badge.id='auth-'+service;
-    const state=S.auth?.[service]||{};
-    if(state.connected){el('strong',box,state.name||name);el('small',box,t('Разрешения:|Permissions:')+' '+(state.permissions?.join(', ')||t('не указаны|not reported')));if(state.expires)el('small',box,t('Токен обновляется автоматически|Token refresh is automatic'));}
-    else note(box,'Статус: не подключено|Status: not connected');
-    const f=fields(box),client=service==='tw'?C.tw:service==='yt'?C.yt:C.da;input(f,'Client ID',client).readOnly=true;
-    const secret=service!=='tw'?input(f,'Client Secret (не сохраняется в настройках)|Client Secret (not saved in settings)','', 'password'):null;
-    const r=row(box);button(r,state.connected?'Переподключить|Reconnect':'Подключить|Connect',async()=>{await call('connect',service,secret?.value||'');if(secret)secret.value='';},'primary');button(r,'Отключить|Disconnect',()=>call('stop',service,true),'danger');accountState(service,box);
-  }
+ const intro=card(root,'Аккаунты и доступ|Accounts & access','OAuth выполняется только на официальных страницах платформ. Токены сохраняются в защищённом хранилище Windows.|OAuth opens only official platform pages. Tokens are stored in Windows protected storage.');
+ note(intro,'После входа браузер вернётся в Live Stream Control через локальный callback. Права запрашиваются по выбранным функциям.|After sign-in, the browser returns through the local callback. Permissions follow the selected features.');
+ const list=[['tw','Twitch','Чат и выбранные события|Chat and selected events'],['yt','YouTube Live','Активный чат трансляции|Active live chat'],['da','DonationAlerts','Новые пожертвования|New donations']];
+ for(const [service,name,sub] of list){const box=accountCard(root,service,name,sub),state=S.auth?.[service]||{},badge=el('span',box.firstChild,null,'badge');badge.id='auth-'+service;if(state.connected){el('strong',box,state.name||name);el('small',box,t('Разрешения:|Permissions:')+' '+(state.permissions?.join(', ')||t('не указаны|not reported')));if(state.expires)el('small',box,t('Токен обновляется автоматически|Token refresh is automatic'));}else note(box,state.configuration||'Статус: не подключено|Status: not connected');const f=fields(box),client=service==='tw'?C.tw:service==='yt'?C.yt:C.da;input(f,'Client ID',client).readOnly=true;const secret=service!=='tw'?input(f,'Client Secret (не сохраняется в настройках)|Client Secret (not saved in settings)','', 'password'):null;const r=row(box);button(r,state.pending?'Отменить|Cancel':state.connected?'Переподключить|Reconnect':'Подключить|Connect',async()=>{if(state.pending){await call('cancel',service);return}await call('connect',service,secret?.value||'');if(secret)secret.value=''},'primary');button(r,'Отключить|Disconnect',()=>call('stop',service,true),'danger');accountState(service,box)}
 }
