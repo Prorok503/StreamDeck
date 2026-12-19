@@ -1,0 +1,6 @@
+'use strict';
+const {test}=require('node:test');const a=require('node:assert/strict');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');
+const {createLogger}=require('../lib/logger');
+function make(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lsc-'));const events=[];const logger=createLogger({getDir:()=>dir,notify:e=>events.push(e)});return {dir,events,logger}}
+test('technical logger keeps only allowlisted diagnostics',()=>{const {dir,logger}=make();logger.log('error','yt','exchange',Object.assign(new Error('secret'),{code:'invalid_client',status:400,token:'do-not-write'}));const row=logger.list()[0];a.deepEqual(row.reason,'invalid_client');a.equal(row.status,400);a.equal('token' in row,false);a.equal(fs.readFileSync(path.join(dir,'technical.log.jsonl'),'utf8').includes('do-not-write'),false)})
+test('technical logger clears memory and rotated files',()=>{const {dir,logger}=make();logger.log('info','app','startup');fs.writeFileSync(path.join(dir,'technical.log.jsonl.1'),'old');logger.clear();a.deepEqual(logger.list(),[]);a.equal(fs.existsSync(path.join(dir,'technical.log.jsonl.1')),true);fs.rmSync(path.join(dir,'technical.log.jsonl.1'));a.equal(logger.list().length,0)})
