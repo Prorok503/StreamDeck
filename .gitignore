@@ -6,3 +6,9 @@ vault.json
 urls.json
 settings.json
 .env
+oauth-default-*.json*
+
+# Local OAuth test credentials and private installers
+oauth.private.json
+Private-OAuth*.zip
+dist-private/
