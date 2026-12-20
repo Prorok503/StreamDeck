@@ -18,7 +18,7 @@ function accounts(){
     if(s==='yt'||s==='da'){
       secret=input(details,'Client Secret (на один вход)|Client Secret (one sign-in)','', 'password');
       secret.autocomplete='off';
-      note(details,'Пустое поле — использовать значение по умолчанию. Введённый секрет действует только для этой попытки и не используется для обновления токена.|Leave blank to use the default. Input applies to this attempt only, never to token refresh.');
+      note(details,'Пустое поле — использовать значение по умолчанию. Для обновления токена секрет текущего входа остаётся в памяти до отключения аккаунта или выхода из приложения. После перезапуска используется значение по умолчанию.|Leave blank to use the default. The sign-in secret stays in memory for token refresh until you disconnect or quit the app. After restart, refresh uses the default.');
       const box=el('details',details);
       el('summary',box,t(a.hasLocalDefault?'По умолчанию: сохранено в Windows|Default: saved in Windows':'Настроить значение по умолчанию|Configure default'));
       if(!a.pending){
@@ -30,7 +30,7 @@ function accounts(){
           if(!value)throw Error(t('Введите новое значение|Enter a new value'));
           return call('oauth:setDefault',s,value);
         });
-        if(a.hasLocalDefault)button(box,'Удалить локальное значение|Clear local default',()=>call('oauth:clearDefault',s));
+        button(box,'Удалить локальное значение|Clear local default',()=>call('oauth:clearDefault',s));
       }else note(box,'Сначала завершите вход.|Finish sign-in first.');
     }
     input(details,'Redirect URI',a.redirect).readOnly=true;
