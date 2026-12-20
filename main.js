@@ -23,7 +23,7 @@ function persist(next){
   write('vault.json',safeStorage.encryptString(JSON.stringify(next)).toString('base64'));accounts=next;changed();
 }
 const auth=oauth({cfg:()=>cfg,log:technical,save:(s,t)=>persist({...accounts,[s]:t}),get:s=>accounts[s],connect:s=>svc.start(s),
-  getDefault:s=>local.get(s)||bundled(s),hasLocalDefault:s=>!!local.get(s)});
+  getDefault:s=>local.get(s)||bundled(s),backend,hasLocalDefault:s=>!!local.get(s)});
 function accountInfo(){const data=auth.info();for(const s of authFlow.pending())data[s].pending=true;return data}
 function changed(){notify('auth',accountInfo())}
 const authFlow=flows({auth,open:u=>shell.openExternal(u),notice:(e,s)=>{technical('error',s,'callback',e);notify('notice',e.message)},changed,focus:show});
@@ -61,44 +61,21 @@ ipcMain.handle('action',async(ev,op,a,b)=>{
     case 'backend:get':return backend.info();
     case 'backend:set':return backend.set(a);
     case 'backend:health':return backend.health();
-    case 'oauth:setDefault':case 'oauth:clearDefault':{
-      if(!['yt','da'].includes(a))throw Error('Platform');
-      if(authFlow.pending().includes(a))throw Error('OAuth: сначала завершите вход / finish sign-in first');
-      if(op==='oauth:setDefault')local.set(a,b);else local.clear(a);
-      changed();return;
-    }
+    case 'oauth:setDefault':case 'oauth:clearDefault':{if(!['yt','da'].includes(a))throw Error('Platform');if(authFlow.pending().includes(a))throw Error('OAuth: сначала завершите вход / finish sign-in first');if(op==='oauth:setDefault')local.set(a,b);else local.clear(a);changed();return;}
     case 'set':{let[k,f]=a.split('.');if(!Object.hasOwn(cfg,k)||['port','queue','pads','lists','dir','tw','yt','da'].includes(k))throw Error('Setting');let target=f?cfg[k]:cfg,name=f||k;if(!Object.hasOwn(target,name)||typeof target[name]!==typeof b||typeof b==='object')throw Error('Value');target[name]=b;save();if(k==='emotes')emotes(svc.id());if(k==='top')popup?.setAlwaysOnTop(b);if(f||k==='lang'||k==='musicVol')sync();return;}
-    case 'listen':await listenWidgets(a);return server.url;
-    case 'copy':clipboard.writeText(a==='write'?url(''):url(a));return;
+    case 'listen':await listenWidgets(a);return server.url;case 'copy':clipboard.writeText(a==='write'?url(''):url(a));return;
     case 'connect':platform();technical('info',a,'start');try{await authFlow.begin(a,{secret:String(b||'').trim()})}catch(e){technical('error',a,'start',e);throw Error(e.reason==='missing_client_secret'?e.message:'OAuth: '+(e.code||e.reason||'Проверьте настройки / Check settings'))}return;
-    case 'cancel':platform();await authFlow.cancel(a);technical('info',a,'cancel');return;
-    case 'resume':platform();return svc.start(a);
+    case 'cancel':platform();await authFlow.cancel(a);technical('info',a,'cancel');return;case 'resume':platform();return svc.start(a);
     case 'stop':{platform();await authFlow.cancel(a);svc.stop(a);if(b&&accounts[a]){const next={...accounts};delete next[a];persist(next);auth.forget(a)}return;}
-    case 'demo':push({source:'Demo',name:'Alex',text:a==='chat'?'Всем привет! Hello, chat!':'★ Live Stream Control',roles:['subscriber'],highlight:true,color:'#ad92ff',type:a});return;
-    case 'open':return external(a==='player'?'player':'chat');case 'clearMessages':clearRuntime();return;
+    case 'demo':push({source:'Demo',name:'Alex',text:a==='chat'?'Всем привет! Hello, chat!':'★ Live Stream Control',roles:['subscriber'],highlight:true,color:'#ad92ff',type:a});return;case 'open':return external(a==='player'?'player':'chat');case 'clearMessages':clearRuntime();return;
     case 'file':{const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Audio',extensions:['wav','mp3','ogg','flac','m4a']}]});return r.canceled?'':r.filePaths[0]}
     case 'pads':cfg.pads=a;save();bind();return;case 'play':play(a);return;case 'add':enqueue(track(a,b));return;case 'remove':cfg.queue.splice(a,1);playlist();return;case 'move':if(cfg.queue[a]&&a>0)cfg.queue.unshift(...cfg.queue.splice(a,1));playlist();return;
     case 'list':if(a&&!['__proto__','constructor','prototype'].includes(a)){if(b==='save')cfg.lists[a]=cfg.queue.slice();if(b==='delete')delete cfg.lists[a];if(b==='load'&&Object.hasOwn(cfg.lists,a))cfg.queue=cfg.lists[a].map(t=>({...t,seq:rand()}));playlist();}return cfg.lists;
-    case 'reward':cfg.rewardId=await svc.reward(a,b);save();return cfg.rewardId;
-    case 'clear':{let ses=session.fromPartition('persist:widgets');await ses.clearCache();await ses.clearStorageData();await session.defaultSession.clearCache();popup?.reload();return;}
-    case 'data':return shell.openPath(dir);
-    case 'local':{const r=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections'],filters:[{name:'Audio',extensions:['wav','mp3','ogg','flac']}]});if(!r.canceled){for(let p of r.filePaths)cfg.queue.push({kind:'Local',id:rand(),path:p,title:path.basename(p)});playlist();}return;}
-    case 'update':try{return await check()}catch(e){technical('error','app','update',e);throw e}
-    default:throw Error('Unknown action');
+    case 'reward':cfg.rewardId=await svc.reward(a,b);save();return cfg.rewardId;case 'clear':{let ses=session.fromPartition('persist:widgets');await ses.clearCache();await ses.clearStorageData();await session.defaultSession.clearCache();popup?.reload();return;}
+    case 'data':return shell.openPath(dir);case 'local':{const r=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections'],filters:[{name:'Audio',extensions:['wav','mp3','ogg','flac']}]});if(!r.canceled){for(let p of r.filePaths)cfg.queue.push({kind:'Local',id:rand(),path:p,title:path.basename(p)});playlist();}return;}
+    case 'update':try{return await check()}catch(e){technical('error','app','update',e);throw e}default:throw Error('Unknown action');
   }
 });
 let busy=false;async function check(){if(!app.isPackaged||!fs.existsSync(path.join(process.resourcesPath,'app-update.yml'))||fs.readFileSync(path.join(process.resourcesPath,'app-update.yml'),'utf8').includes('CHANGE_ME'))throw Error('NSIS + GitHub Releases');if(busy)return;busy=true;try{const u=require('electron-updater').autoUpdater;if(!u.listenerCount('error'))u.on('error',info);u.autoDownload=false;u.autoInstallOnAppQuit=false;const r=await u.checkForUpdates();if(!r?.isUpdateAvailable){notify('notice','Актуальная версия / Up to date');return;}const answer=await dialog.showMessageBox(win,{message:'Установить обновление? / Install update? '+r.updateInfo.version,buttons:['OK','Позже / Later'],cancelId:1});if(!answer.response){await u.downloadUpdate();quitting=true;u.quitAndInstall();}}finally{busy=false;}}
 function show(){if(!win||win.isDestroyed())return;if(win.isMinimized())win.restore();win.show();win.focus()}
-if(!app.requestSingleInstanceLock())app.quit();else{
-  app.on('second-instance',show);app.on('before-quit',()=>{quitting=true});
-  app.on('will-quit',()=>{void authFlow.shutdown();for(const s of ['tw','yt','da'])svc.stop(s);server?.close();globalShortcut.unregisterAll();technical('info','app','shutdown')});
-  app.whenReady().then(async()=>{
-    technical('info','app','startup');write('urls.json',key);let enc=read('vault.json','');if(enc)try{accounts=JSON.parse(safeStorage.decryptString(Buffer.from(enc,'base64')))}catch(e){technical('error','app','vault',e);dialog.showErrorBox('OAuth','Повторите вход / Sign in again')}
-    try{await listenWidgets(cfg.port)}catch(e){technical('warn','widgets','port',e);let old=cfg.port;for(let i=0;i<15&&!server;i++)try{await listenWidgets(17845+i)}catch(error){technical('warn','widgets','port',error)}if(!server)throw Error('No port');dialog.showErrorBox('Port',old+' → '+cfg.port+' · Обновите адреса OBS / Change OBS URLs')}
-    win=new BrowserWindow({width:1180,height:840,...bounds('main'),minWidth:865,minHeight:620,icon:asset('icon.ico'),autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required'}});
-    lock(win);remember(win,'main');win.on('close',e=>{if(!quitting&&cfg.tray){e.preventDefault();win.hide()}else if(!quitting){quitting=true;app.quit()}});
-    tray=new Tray(asset('tray.png'));tray.setToolTip('Live Stream Control');tray.on('click',show);tray.setContextMenu(Menu.buildFromTemplate([{label:'Live Stream Control',click:show},{label:'Выход / Exit',click:()=>app.quit()}]));
-    session.fromPartition('persist:widgets').setPermissionRequestHandler((_w,_p,reply)=>reply(false));await win.loadFile(path.join(__dirname,'public/index.html'));bind();emotes();
-    if(cfg.auto)for(const s of ['tw','yt','da'])if(auth.info()[s].connected)svc.start(s);if(cfg.update&&app.isPackaged)check().catch(info);
-  }).catch(e=>{technical('error','app','startup',e);dialog.showErrorBox('Live Stream Control',e.message);app.quit()});
-}
+if(!app.requestSingleInstanceLock())app.quit();else{app.on('second-instance',show);app.on('before-quit',()=>{quitting=true});app.on('will-quit',()=>{void authFlow.shutdown();for(const s of ['tw','yt','da'])svc.stop(s);server?.close();globalShortcut.unregisterAll();technical('info','app','shutdown')});app.whenReady().then(async()=>{technical('info','app','startup');write('urls.json',key);let enc=read('vault.json','');if(enc)try{accounts=JSON.parse(safeStorage.decryptString(Buffer.from(enc,'base64')))}catch(e){technical('error','app','vault',e);dialog.showErrorBox('OAuth','Повторите вход / Sign in again')}try{await listenWidgets(cfg.port)}catch(e){technical('warn','widgets','port',e);let old=cfg.port;for(let i=0;i<15&&!server;i++)try{await listenWidgets(17845+i)}catch(error){technical('warn','widgets','port',error)}if(!server)throw Error('No port');dialog.showErrorBox('Port',old+' → '+cfg.port+' · Обновите адреса OBS / Change OBS URLs')}win=new BrowserWindow({width:1180,height:840,...bounds('main'),minWidth:865,minHeight:620,icon:asset('icon.ico'),autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required'}});lock(win);remember(win,'main');win.on('close',e=>{if(!quitting&&cfg.tray){e.preventDefault();win.hide()}else if(!quitting){quitting=true;app.quit()}});tray=new Tray(asset('tray.png'));tray.setToolTip('Live Stream Control');tray.on('click',show);tray.setContextMenu(Menu.buildFromTemplate([{label:'Live Stream Control',click:show},{label:'Выход / Exit',click:()=>app.quit()}]));session.fromPartition('persist:widgets').setPermissionRequestHandler((_w,_p,reply)=>reply(false));await win.loadFile(path.join(__dirname,'public/index.html'));bind();emotes();if(cfg.auto)for(const s of ['tw','yt','da'])if(auth.info()[s].connected)svc.start(s);if(cfg.update&&app.isPackaged)check().catch(info)}).catch(e=>{technical('error','app','startup',e);dialog.showErrorBox('Live Stream Control',e.message);app.quit()})}
