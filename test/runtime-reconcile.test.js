@@ -6,38 +6,35 @@ const {oauth}=require('../lib/oauth');
 const {services}=require('../lib/services');
 const {clean}=require('../lib/core');
 
-for(const s of ['da','yt'])test(s+': refresh retains the grant credential only for the saved session',async t=>{
+for(const s of ['da','yt'])test(s+': failed replacement retains saved session and concurrent refresh uses broker once',async t=>{
   const calls=[],logs=[];
-  let account,defaultValue='fixture-default',failSave=false;
-  const ctx={env:{},cfg:()=>({}),getDefault:()=>defaultValue,get:()=>account,
+  let account,failSave=false;
+  const backend={token:async(k,p)=>{
+    assert.equal(k,s);calls.push(p);
+    if(p.grant_type==='refresh_token')return {access_token:'new'};
+    return {access_token:'access',refresh_token:'renew-'+p.code,expires_in:3600};
+  }};
+  const ctx={env:{},cfg:()=>({}),backend,get:()=>account,
     save:(_,v)=>{if(failSave)throw Error('vault');account=v},connect:()=>{},log:(...args)=>logs.push(args)};
   const auth=oauth(ctx);
-  t.mock.method(globalThis,'fetch',async(url,{body})=>{
-    if(!body)return Response.json({});
-    calls.push(body);
-    return Response.json({access_token:'access',refresh_token:'renew',expires_in:3600});
-  });
-  function login(value){
-    const {searchParams}=new URL(auth.start(s,value));
-    return auth.auth(new URLSearchParams({state:searchParams.get('state'),code:'code'}),s);
+  t.mock.method(globalThis,'fetch',async()=>Response.json({}));
+  function login(code){
+    const {searchParams}=new URL(auth.start(s));
+    return auth.auth(new URLSearchParams({state:searchParams.get('state'),code}),s);
   }
-  await login();
-  defaultValue='';
-  failSave=true;
-  await assert.rejects(login('fixture-replacement'),/vault/);
-  failSave=false;
+  await login('original');failSave=true;
+  await assert.rejects(login('replacement'),/vault/);failSave=false;
   account.expires=0;
-  await Promise.all([auth.token(s),auth.token(s)]);
-  assert.deepEqual(calls.map(b=>b.get('client_secret')),['fixture-default','fixture-replacement','fixture-default']);
-  assert.equal(calls[2].get('scope'),s==='da'?'oauth-user-show oauth-donation-index oauth-donation-subscribe':null);
-  assert.doesNotMatch(JSON.stringify([logs,account,auth.info()]),/fixture-/);
+  assert.deepEqual(await Promise.all([auth.token(s),auth.token(s)]),['new','new']);
+  assert.deepEqual(calls.map(p=>p.grant_type),['authorization_code','authorization_code','refresh_token']);
+  assert.equal(calls[2].refresh_token,'renew-original');
+  assert.equal(calls[2].scope,s==='da'?'oauth-user-show oauth-donation-index oauth-donation-subscribe':undefined);
+  assert.equal(account.refresh_token,'renew-original');
+  assert.doesNotMatch(JSON.stringify([logs,auth.info()]),/renew-|replacement/);
   account.expires=0;
-  await assert.rejects(oauth(ctx).token(s),{reason:'missing_client_secret'});
-  auth.forget(s);
-  await assert.rejects(auth.token(s),{reason:'missing_client_secret'});
-  defaultValue='fixture-restart';
-  await oauth(ctx).token(s);
-  assert.equal(calls.at(-1).get('client_secret'),defaultValue);
+  const refreshing=auth.token(s);account=null;auth.forget(s);
+  await assert.rejects(refreshing,/cancelled/);assert.equal(account,null);
+  await assert.rejects(auth.token(s),/required/);
 });
 
 test('DA runtime: socket delivery, polling fallback, deduplication, reconnect and stop',async t=>{
