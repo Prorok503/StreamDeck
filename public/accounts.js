@@ -30,7 +30,7 @@ function accounts(){
           if(!value)throw Error(t('Введите новое значение|Enter a new value'));
           return call('oauth:setDefault',s,value);
         });
-        button(box,'Удалить локальное значение|Clear local default',()=>call('oauth:clearDefault',s));
+        if(a.hasLocalDefault)button(box,'Удалить локальное значение|Clear local default',()=>call('oauth:clearDefault',s));
       }else note(box,'Сначала завершите вход.|Finish sign-in first.');
     }
     input(details,'Redirect URI',a.redirect).readOnly=true;
