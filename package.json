@@ -9,7 +9,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "dist:private": "electron-builder --config private-build.cjs --win nsis --x64 --publish never"
   },
   "dependencies": {"electron-updater": "^6.6.2"},
   "devDependencies": {"electron": "^41.0.0", "electron-builder": "^26.0.12"},
