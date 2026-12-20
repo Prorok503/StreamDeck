@@ -2,7 +2,16 @@ node_modules/
 dist/
 *.log
 *.jsonl
-vault.json
-urls.json
-settings.json
+vault.json*
+urls.json*
+settings.json*
 .env
+.env.*
+backend.local.json*
+oauth-default-*.json*
+
+# Local OAuth test credentials and private installers
+oauth.private.json*
+Private-OAuth*.zip
+LSC-OAuth-Windows-Private-Test*.zip
+dist-private/

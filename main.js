@@ -8,6 +8,9 @@ app.setAppLogsPath();const defaultDir=app.getPath('logs');
 function read(n,f){try{return JSON.parse(fs.readFileSync(file(n),'utf8'))}catch{return f}}
 function write(n,v){fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(file(n+'.tmp'),JSON.stringify(v));fs.renameSync(file(n+'.tmp'),file(n))}
 const cfg=settings(read('settings.json',{}));Object.assign(cfg,ids);
+const backend=require('./lib/backend').backend({safeStorage,read,write,legacyUrl:read('settings.json',{})?.backendUrl});
+const local=require('./lib/client-defaults').clientDefaults({safeStorage,read,write,ids});
+const bundled=require('./lib/private-oauth').privateOAuth(ids);
 const key=read('urls.json',{view:rand(),write:rand()});let win,tray,server,popup,quitting=false,accounts={},svc,emo={},messages=[],stats={},status={},epoch=0;
 const save=()=>write('settings.json',cfg),url=id=>server.url+id,notify=(type,data)=>{if(win&&!win.isDestroyed())win.webContents.send('signal',{type,data})};
 const logger=createLogger({getDir:()=>cfg.logDir||defaultDir,notify:e=>notify('logs',e)}),technical=logger.log;
@@ -19,7 +22,8 @@ function persist(next){
   if(!safeStorage.isEncryptionAvailable())throw Error('Windows encryption unavailable');
   write('vault.json',safeStorage.encryptString(JSON.stringify(next)).toString('base64'));accounts=next;changed();
 }
-const auth=oauth({cfg:()=>cfg,log:technical,save:(s,t)=>persist({...accounts,[s]:t}),get:s=>accounts[s],connect:s=>svc.start(s)});
+const auth=oauth({cfg:()=>cfg,log:technical,save:(s,t)=>persist({...accounts,[s]:t}),get:s=>accounts[s],connect:s=>svc.start(s),
+  getDefault:s=>local.get(s)||bundled(s),hasLocalDefault:s=>!!local.get(s)});
 function accountInfo(){const data=auth.info();for(const s of authFlow.pending())data[s].pending=true;return data}
 function changed(){notify('auth',accountInfo())}
 const authFlow=flows({auth,open:u=>shell.openExternal(u),notice:(e,s)=>{technical('error',s,'callback',e);notify('notice',e.message)},changed,focus:show});
@@ -27,14 +31,14 @@ async function emotes(id){let n=++epoch,result=await require('./lib/emotes')(id,
 function signal(s,v){
   if(status[s]===v)return;
   status[s]=v;notify('status',status);
-  const normal=['online','off','connecting','offline'].includes(v);
-  const stage=normal?v:v==='Video ID'?'video_id':v==='No active live chat'?'no_live_chat':'service_error';
-  const http=/HTTP (\\d{3}) · [^·]+ · (\\w+)/.exec(v);
+  const normal=['online','off','connecting','offline','polling'].includes(v);
+  const stage=normal?(v==='polling'?'online':v):v==='Video ID'?'video_id':v==='No active live chat'?'no_live_chat':'service_error';
+  const http=/HTTP (\d{3}) · [^·]+ · (\w+)/.exec(v);
   technical(normal?'info':'error',s,stage,http?{status:Number(http[1]),reason:http[2]}:undefined);
   push({source:{tw:'Twitch',yt:'YouTube',da:'DonationAlerts'}[s],type:'system',text:v});
 }
 svc=require('./lib/services').services({cfg:()=>cfg,token:auth.token,emotes,status:signal,push});
-function log(n,e,folder=dir){try{fs.mkdirSync(folder,{recursive:true});fs.appendFileSync(path.join(folder,n),JSON.stringify(e)+'\\n')}catch(err){technical('error','storage','write',err)}}
+function log(n,e,folder=dir){try{fs.mkdirSync(folder,{recursive:true});fs.appendFileSync(path.join(folder,n),JSON.stringify(e)+'\n')}catch(err){technical('error','storage','write',err)}}
 function push(raw){let e=clean(raw);if(e.type!=='system'){let s=stats[e.source]??={chat:0,events:0};s[e.type==='chat'?'chat':'events']++;notify('stats',stats)}if(cfg.logs)log('streamdesk.log',e,logger.directory());if(cfg.history&&e.type==='chat')log('history.jsonl',e);messages.push(e);if(messages.length>300)messages.shift();send({type:'item',e});cfg.pads.forEach((p,i)=>{if(matches(p,e))play(i)});if(e.type==='reward'&&e.source==='Twitch'&&cfg.rewardId&&cfg.rewardId===e.reward&&cfg.queue.length<100)try{enqueue(track(e.text))}catch(err){info(err)}}
 function enqueue(item){cfg.queue.push(item);playlist();if(item.kind==='YouTube'&&item.title==='YouTube · '+item.id)require('./lib/oauth').json('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+item.id)).then(x=>{if(x.title&&cfg.queue.includes(item)){item.title=String(x.title).slice(0,160);playlist()}}).catch(e=>technical('debug','yt','metadata',e))}
 function playlist(){if(cfg.queue[0]&&!cfg.queue[0].seq)cfg.queue[0].seq=rand();save();sync();notify('queue',cfg.queue)}
@@ -53,14 +57,23 @@ ipcMain.handle('action',async(ev,op,a,b)=>{
     try{return await require('./lib/log-actions')({win,dialog,shell,clipboard,cfg,save,logger,defaultDir},op,a)}catch(e){technical('error','storage','failed',e);throw e}
   }
   switch(op){
-    case 'init':return {dir,cfg,status,stats,messages,auth:accountInfo(),view:snapshot(),base:server.url,version:app.getVersion(),logDir:logger.directory()};
+    case 'init':return {dir,cfg:{...cfg,backendUrl:backend.info().url},backend:backend.info(),status,stats,messages,auth:accountInfo(),view:snapshot(),base:server.url,version:app.getVersion(),logDir:logger.directory()};
+    case 'backend:get':return backend.info();
+    case 'backend:set':return backend.set(a);
+    case 'backend:health':return backend.health();
+    case 'oauth:setDefault':case 'oauth:clearDefault':{
+      if(!['yt','da'].includes(a))throw Error('Platform');
+      if(authFlow.pending().includes(a))throw Error('OAuth: сначала завершите вход / finish sign-in first');
+      if(op==='oauth:setDefault')local.set(a,b);else local.clear(a);
+      changed();return;
+    }
     case 'set':{let[k,f]=a.split('.');if(!Object.hasOwn(cfg,k)||['port','queue','pads','lists','dir','tw','yt','da'].includes(k))throw Error('Setting');let target=f?cfg[k]:cfg,name=f||k;if(!Object.hasOwn(target,name)||typeof target[name]!==typeof b||typeof b==='object')throw Error('Value');target[name]=b;save();if(k==='emotes')emotes(svc.id());if(k==='top')popup?.setAlwaysOnTop(b);if(f||k==='lang'||k==='musicVol')sync();return;}
     case 'listen':await listenWidgets(a);return server.url;
     case 'copy':clipboard.writeText(a==='write'?url(''):url(a));return;
     case 'connect':platform();technical('info',a,'start');try{await authFlow.begin(a,{secret:String(b||'').trim()})}catch(e){technical('error',a,'start',e);throw Error(e.reason==='missing_client_secret'?e.message:'OAuth: '+(e.code||e.reason||'Проверьте настройки / Check settings'))}return;
     case 'cancel':platform();await authFlow.cancel(a);technical('info',a,'cancel');return;
     case 'resume':platform();return svc.start(a);
-    case 'stop':{platform();await authFlow.cancel(a);svc.stop(a);if(b&&accounts[a]){const next={...accounts};delete next[a];persist(next)}return;}
+    case 'stop':{platform();await authFlow.cancel(a);svc.stop(a);if(b&&accounts[a]){const next={...accounts};delete next[a];persist(next);auth.forget(a)}return;}
     case 'demo':push({source:'Demo',name:'Alex',text:a==='chat'?'Всем привет! Hello, chat!':'★ Live Stream Control',roles:['subscriber'],highlight:true,color:'#ad92ff',type:a});return;
     case 'open':return external(a==='player'?'player':'chat');case 'clearMessages':clearRuntime();return;
     case 'file':{const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Audio',extensions:['wav','mp3','ogg','flac','m4a']}]});return r.canceled?'':r.filePaths[0]}
@@ -71,13 +84,14 @@ ipcMain.handle('action',async(ev,op,a,b)=>{
     case 'data':return shell.openPath(dir);
     case 'local':{const r=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections'],filters:[{name:'Audio',extensions:['wav','mp3','ogg','flac']}]});if(!r.canceled){for(let p of r.filePaths)cfg.queue.push({kind:'Local',id:rand(),path:p,title:path.basename(p)});playlist();}return;}
     case 'update':try{return await check()}catch(e){technical('error','app','update',e);throw e}
+    default:throw Error('Unknown action');
   }
 });
-let busy=false;async function check(){if(!app.isPackaged||!fs.existsSync(path.join(process.resourcesPath,'app-update.yml'))||fs.readFileSync(path.join(process.resourcesPath,'app-update.yml'),'utf8').includes('CHANGE_ME'))throw Error('NSIS + GitHub Releases');if(busy)return;busy=true;try{const u=require('electron-updater').autoUpdater;if(!u.listenerCount('error'))u.on('error',info);u.autoDownload=false;u.autoInstallOnAppQuit=false;const r=await u.checkForUpdates();if(!r?.isUpdateAvailable){notify('notice','Актуальная версия / Up to date');return;}const answer=await dialog.showMessageBox(win,{message:'Установить обновление? / Install update? ',buttons:['OK','Позже / Later'],cancelId:1});if(!answer.response){await u.downloadUpdate();quitting=true;u.quitAndInstall();}}finally{busy=false;}}
+let busy=false;async function check(){if(!app.isPackaged||!fs.existsSync(path.join(process.resourcesPath,'app-update.yml'))||fs.readFileSync(path.join(process.resourcesPath,'app-update.yml'),'utf8').includes('CHANGE_ME'))throw Error('NSIS + GitHub Releases');if(busy)return;busy=true;try{const u=require('electron-updater').autoUpdater;if(!u.listenerCount('error'))u.on('error',info);u.autoDownload=false;u.autoInstallOnAppQuit=false;const r=await u.checkForUpdates();if(!r?.isUpdateAvailable){notify('notice','Актуальная версия / Up to date');return;}const answer=await dialog.showMessageBox(win,{message:'Установить обновление? / Install update? '+r.updateInfo.version,buttons:['OK','Позже / Later'],cancelId:1});if(!answer.response){await u.downloadUpdate();quitting=true;u.quitAndInstall();}}finally{busy=false;}}
 function show(){if(!win||win.isDestroyed())return;if(win.isMinimized())win.restore();win.show();win.focus()}
 if(!app.requestSingleInstanceLock())app.quit();else{
   app.on('second-instance',show);app.on('before-quit',()=>{quitting=true});
-  app.on('will-quit',()=>{void authFlow.shutdown();server?.close();globalShortcut.unregisterAll();technical('info','app','shutdown')});
+  app.on('will-quit',()=>{void authFlow.shutdown();for(const s of ['tw','yt','da'])svc.stop(s);server?.close();globalShortcut.unregisterAll();technical('info','app','shutdown')});
   app.whenReady().then(async()=>{
     technical('info','app','startup');write('urls.json',key);let enc=read('vault.json','');if(enc)try{accounts=JSON.parse(safeStorage.decryptString(Buffer.from(enc,'base64')))}catch(e){technical('error','app','vault',e);dialog.showErrorBox('OAuth','Повторите вход / Sign in again')}
     try{await listenWidgets(cfg.port)}catch(e){technical('warn','widgets','port',e);let old=cfg.port;for(let i=0;i<15&&!server;i++)try{await listenWidgets(17845+i)}catch(error){technical('warn','widgets','port',error)}if(!server)throw Error('No port');dialog.showErrorBox('Port',old+' → '+cfg.port+' · Обновите адреса OBS / Change OBS URLs')}
