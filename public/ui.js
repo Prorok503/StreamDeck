@@ -10,7 +10,17 @@ const pages=["Сервисы|Services","Чат|Chat","Виджеты|Widgets","�
 function theme(){document.documentElement.classList.toggle("light",C.theme==="light"||(C.theme==="system"&&matchMedia("(prefers-color-scheme: light)").matches))}matchMedia("(prefers-color-scheme: light)").onchange=theme;
 function states(){for(let k of ["tw","da","yt"]){let b=q("#state"+k);if(b){const s=S.status[k]||"off";b.textContent=t({off:"Отключено|Offline",online:"В сети|Online",connecting:"Подключение…|Connecting…",offline:"Эфир завершён|Stream ended","Video ID":"Укажите ID трансляции|Enter stream ID","No active live chat":"Нет активного чата|No active live chat"}[s]||s);b.className="badge"+(s==="online"?" ok":"")}}}
 async function copy(k){await call("copy",k);toast(t("Скопировано|Copied"))}function link(p,id,x){let r=row(p),i=input(r,x,S.base+id);i.readOnly=true;i.onclick=()=>i.select();button(r,"Копировать|Copy",()=>copy(id))}
-function analyse(){let g=q("#stats");if(!g)return;g.replaceChildren();let total=0,events=0;for(let s of Object.values(S.stats)){total+=s.chat;events+=s.events}for(let[v,k]of[[total,"Сообщения|Messages"],[events,"События|Events"],[new Set(S.messages.filter(x=>x.type==="chat").map(x=>x.source+":"+x.name)).size,"Авторы в ленте|Authors in buffer"]]){let b=el("div",g);el("div",b,v,"stat");el("small",b,t(k))}q("#platforms").textContent=Object.entries(S.stats).map(([k,v])=>k+" "+v.chat+" / "+v.events).join("     •     ");let word=q("#find").value.toLowerCase(),list=q("#log");list.replaceChildren();for(let x of S.messages.slice().reverse()){let txt=[new Date(x.at).toLocaleTimeString(),x.source,x.type,x.name,x.text].join(" · ");if(!word||txt.toLowerCase().includes(word))el("div",list,txt)}}
+function analyse(){
+ const g=q('#stats');if(!g)return;
+ const {messages,analysisStart,stats}=S.view,items=messages.slice(analysisStart);
+ g.replaceChildren();let total=0,events=0;
+ for(const s of Object.values(stats)){total+=s.chat;events+=s.events}
+ const authors=new Set(items.filter(x=>x.type==='chat').map(x=>x.source+':'+x.name));
+ for(const [v,k] of [[total,'Сообщения|Messages'],[events,'События|Events'],[authors.size,'Авторы в ленте|Authors in buffer']]){let b=el('div',g);el('div',b,v,'stat');el('small',b,t(k))}
+ q('#platforms').textContent=Object.entries(stats).map(([k,v])=>k+' '+v.chat+' / '+v.events).join('     •     ');
+ const word=q('#find').value.toLowerCase(),list=q('#log');list.replaceChildren();
+ for(const x of items.reverse()){let txt=[new Date(x.at).toLocaleTimeString(),x.source,x.type,x.name,x.text].join(' · ');if(!word||txt.toLowerCase().includes(word))el('div',list,txt)}
+}
 function general(){
  let b=card(root,"Интерфейс|Interface"),f=fields(b);setting(f,"lang","Язык|Language",{ru:"Русский",en:"English"});setting(f,"theme","Тема|Theme",{system:"Системная|System",dark:"Тёмная|Dark",light:"Светлая|Light"});
  b=card(root,"Локальный сервер|Local server");let r=row(b),port=input(r,"Порт|Port",C.port,"number");button(r,"Применить|Apply",async()=>{if(+port.value!==C.port){S.base=await call("listen",+port.value);C.port=+port.value;render()}},"primary");
@@ -20,19 +30,51 @@ function general(){
  b=card(root,"Live Stream Control "+S.version);setting(b,"update","Проверять при запуске|Check on launch");button(row(b),"Проверить обновления|Check for updates",()=>call("update"))
 }
 function tabs(obj,active,change){let r=el("div",root,null,"tabs");for(let[k,v]of Object.entries(obj))button(r,v,()=>{change(k);render()},k===active?"on":"")}
-function chat(){tabs({chat:"Окно стримера|Streamer window",obs:"Чат OBS|OBS chat",stats:"Анализ|Analytics"},mode,k=>mode=k);if(mode==="stats"){let b=card(root,"Текущий сеанс|Current session");fields(b).id="stats";el("p",b).id="platforms";let i=input(b,"Поиск|Search");i.id="find";i.oninput=analyse;let r=row(b);button(r,"Очистить анализ|Clear analytics",async()=>{await call("clearMessages");analyse()},"danger");el("div",b,null,"log").id="log";analyse();return}stylePanel(mode)}
-function stylePanel(id){let b=card(root,"Предпросмотр|Preview");link(b,id,"URL • "+id);preview=feed(el("div",b,null,"preview"),id);preview(S.view);let f=fields(b),s=(k,...args)=>setting(f,id+"."+k,...args);s("direction","Новые сообщения|Newest at",{bottom:"Снизу|Bottom",top:"Сверху|Top"});s("align","Выравнивание|Alignment",{left:"Слева|Left",center:"По центру|Center",right:"Справа|Right"});s("font","Шрифт Windows|Windows font");s("size","Размер, px|Size, px","",9,140);s("life","Скрыть через, с|Hide after, s","",0,3600);s("speed","Анимация, мс|Animation, ms","",0,10000);s("bg","Фон|Background","color");s("ink","Текст|Text","color");s("opacity","Плотность фона, %|Opacity, %","range",0,100);for(let[k,v]of Object.entries({system:"Системные|System",time:"Время|Time",icon:"Платформа|Platform",roles:"Роли|Roles",colors:"Цвет ника|Name colors"}))s(k,v);note(b,"CSS");s("css","CSS","css");s("image","Картинка фона (HTTPS URL)|Background image (HTTPS URL)");s("imageSize","Масштаб картинки|Image fit",{cover:"Заполнить|Cover",contain:"Вписать|Contain"})}
-function widgets(){tabs({music:"Музыка|Music",events:"События|Events"},widget,k=>widget=k);if(widget==="events"){let b=card(root,"Фильтры OBS|OBS filters"),f=fields(b);for(let[k,x]of Object.entries(types))setting(f,"filters."+k,x);stylePanel("events");return}music()}
+function chat(){
+ tabs({chat:'Окно стримера|Streamer window',obs:'Чат OBS|OBS chat',stats:'Анализ|Analytics'},mode,k=>mode=k);
+ if(mode==='stats'){
+  const b=card(root,'Текущий сеанс|Current session');fields(b).id='stats';el('p',b).id='platforms';
+  const i=input(b,'Поиск|Search');i.id='find';i.oninput=analyse;
+  const r=row(b);button(r,'Сбросить только анализ|Reset analytics only',()=>call('clearAnalytics'));
+  button(r,'Очистить анализ и ленты|Clear analytics and feeds',()=>call('clearMessages'),'danger');
+  el('div',b,null,'log').id='log';analyse();return;
+ }
+ if(mode==='chat'){
+  const b=card(root,'Модерация Twitch|Twitch moderation');
+  setting(b,'moderation','Включить модерацию своего канала|Enable moderation for my channel');
+  note(b,'После включения переподключите Twitch в разделе «Сервисы». Кнопки доступны в предпросмотре, но не в OBS.|Reconnect Twitch under Services after enabling. Controls appear in the desktop preview only.');
+ }
+ stylePanel(mode);
+}
+function stylePanel(id){
+ const b=card(root,'Предпросмотр|Preview');link(b,id,'URL • '+id);
+ preview=feed(el('div',b,null,'preview'),id,id==='chat'?(key,action,seconds)=>call('moderate',key,{action,seconds}):null);preview(S.view);
+ const f=fields(b),s=(k,...args)=>setting(f,id+'.'+k,...args);
+ s('direction','Новые сообщения|Newest at',{bottom:'Снизу|Bottom',top:'Сверху|Top'});s('align','Выравнивание|Alignment',{left:'Слева|Left',center:'По центру|Center',right:'Справа|Right'});
+ s('font','Шрифт Windows|Windows font');s('size','Размер, px|Size, px','',9,140);s('life','Скрыть через, с|Hide after, s','',0,3600);s('speed','Анимация, мс|Animation, ms','',0,10000);
+ s('bg','Фон сообщения|Message background','color');s('ink','Текст|Text','color');s('opacity','Непрозрачность фона сообщения, %|Message background opacity, %','range',0,100);
+ for(const [k,v] of Object.entries({system:'Системные|System',time:'Время|Time',icon:'Платформа|Platform',roles:'Роли|Roles',colors:'Цвет ника|Name colors'}))s(k,v);
+ note(b,'CSS');s('css','CSS','css');backgroundPanel(id);
+}
+function widgets(){
+ tabs({music:'Музыка|Music',events:'События|Events',test:'Тест событий|Test events'},widget,k=>widget=k);
+ if(widget==='test'){
+  const b=card(root,'Тест событий|Test events','Тесты видны в OBS и учитываются в статистике. Действуют фильтры событий.|Tests appear in OBS and count in statistics. Event filters apply.');
+  const r=fields(b);for(const [k,x] of Object.entries(types)){const btn=button(r,x,()=>call('demo',k));btn.disabled=!C.filters[k]}
+  preview=feed(el('div',b,null,'preview'),'events');preview(S.view);return;
+ }
+ if(widget==='events'){let b=card(root,'Фильтры OBS|OBS filters'),f=fields(b);for(let[k,x]of Object.entries(types))setting(f,'filters.'+k,x);stylePanel('events');return}music()
+}
 function volume(b,key){let f=fields(b),opts={"":"Системное|Default"};devices.forEach((v,i)=>{if(v.deviceId)opts[v.deviceId]=v.label||"Audio "+(i+1)});setting(f,key+"Out","Устройство вывода|Output device",opts);setting(f,key+"Vol","Громкость, %|Volume, %","range",0,100)}
 function queue(){let b=q("#queue");if(!b)return;b.replaceChildren();if(!C.queue.length)note(b,"Пока нет треков|No tracks yet");C.queue.forEach((v,i)=>{let r=row(b);el("small",r,i?String(i+1):"▶");el("span",r,v.kind,"badge");el("div",r,v.title);if(i)button(r,"↑",()=>call("move",i));button(r,"×",()=>call("remove",i),"danger")})}
 function music(){let b=card(root,"Музыкальный плеер|Music player","Очередь YouTube и локальных аудиофайлов.|Queue for YouTube and local audio files.");link(b,"music","OBS • Сейчас играет|OBS • Now playing");link(b,"player","OBS • Плеер со звуком|OBS • Player with audio");let r=row(b);button(r,"▶ Открыть плеер|▶ Open player",()=>call("open","player"),"primary");button(r,"Следующий →|Next →",()=>call("remove",0));volume(b,"music");b=card(root,"Очередь|Queue");r=row(b);let uri=input(r,"YouTube URL / ID"),title=input(r,"Название|Track name");button(r,"+ Добавить|+ Add",async()=>{await call("add",uri.value,title.value);uri.value=title.value=""},"primary");button(row(b),"+ Аудиофайл с ПК|+ Local audio file",()=>call("local"));el("div",b).id="queue";queue();b=card(root,"Плейлисты|Playlists");r=row(b);let n=input(r,"Имя|Name",current);button(r,"Сохранить|Save",async()=>{if(n.value.trim()){current=n.value.trim();C.lists=await call("list",current,"save");render()}});for(let k of Object.keys(C.lists)){let r=row(b);el("div",r,k+" · "+C.lists[k].length);button(r,"Загрузить|Load",()=>call("list",k,"load"));button(r,"×",async()=>{C.lists=await call("list",k,"delete");render()},"danger")}}
-function plugins(){let b=card(root,"SoundPad","Глобальные клавиши и триггеры событий.");volume(b,"pad");button(b,"+ Добавить звук|+ Add sound",async()=>{let path=await call("file");if(path){C.pads.push({path,trigger:"key",key:"",filter:"all",word:"",role:"moderator",event:"follow"});await call("pads",C.pads);render()}});C.pads.forEach((v,i)=>{let b=card(root,"Pad "+(i+1));el("p",b,v.path);let f=fields(b);let x=input(f,"Триггер|Trigger",v.trigger,"text",{key:"Клавиша|Shortcut",message:"Сообщение|Message",event:"Событие|Event"});x.onchange=()=>{v.trigger=x.value;call("pads",C.pads).then(render)};if(v.trigger==="key")input(f,"Сочетание|Shortcut",v.key);else input(f,"Фильтр|Filter",v.word);let r=row(b);button(r,"▶ Тест|▶ Test",()=>call("play",i));button(r,"Удалить|Delete",()=>{C.pads.splice(i,1);return call("pads",C.pads).then(render)},"danger")})}
+function plugins(){let b=card(root,"SoundPad","Глобальные клавиши и триггеры событий.");volume(b,"pad");button(row(b),"+ Добавить звук|+ Add sound",async()=>{let path=await call("file");if(path){C.pads.push({path,trigger:"key",key:"",filter:"all",word:"",role:"moderator",event:"follow"});await call("pads",C.pads);render()}});C.pads.forEach((v,i)=>{let b=card(root,"Pad "+(i+1));el("p",b,v.path);let f=fields(b);let x=input(f,"Триггер|Trigger",v.trigger,"text",{key:"Клавиша|Shortcut",message:"Сообщение|Message",event:"Событие|Event"});x.onchange=()=>{v.trigger=x.value;call("pads",C.pads).then(render)};if(v.trigger==="key")input(f,"Сочетание|Shortcut",v.key);else input(f,"Фильтр|Filter",v.word);let r=row(b);button(r,"▶ Тест|▶ Test",()=>call("play",i));button(r,"Удалить|Delete",()=>{C.pads.splice(i,1);return call("pads",C.pads).then(render)},"danger")})}
 function render(){
- preview=null;liveLog=null;theme();document.documentElement.lang=C.lang;
+ preview?.dispose?.();preview=null;liveLog=null;theme();document.documentElement.lang=C.lang;
  for(let p of [q('nav'),q('#bar'),root])p.replaceChildren();
  pages.forEach((x,i)=>button(q('nav'),x,()=>{tab=i;render();q('main').scrollTop=0},i===tab?'on':''));
  el('h1',q('#bar'),t(pages[tab]));
- if(tab!==5){button(q('#bar'),'Тест чата|Test chat',()=>call('demo','chat'));button(q('#bar'),'Очистить сообщения|Clear messages',async()=>{await call('clearMessages');analyse()})}
+ if(tab!==5){button(q('#bar'),'Тест чата|Test chat',()=>call('demo','chat'));button(q('#bar'),'Очистить сообщения|Clear messages',()=>call('clearMessages'))}
  ;[accounts,chat,widgets,plugins,general,technicalLogs][tab]();
 }
 async function outputs(){try{devices=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==="audiooutput")}catch{}}const sounds=new Set();async function sound(d){let a=new Audio(d.url);sounds.add(a);a.volume=d.volume/100;try{if(d.out)await a.setSinkId(d.out);await a.play()}catch(e){toast(e)}}
@@ -47,9 +89,15 @@ function receive({type,data}){
  else if(type==='auth'){S.auth=data;if(tab===0)render()}
  else if(type==='notice')toast(data);
  else if(type==='logs')liveLog?.(data);
- else if(type==='stats'){S.stats=data;analyse()}
  else if(type==='sound')sound(data);
  else if(type==='queue'){C.queue=data;queue()}
- else if(type==='view'){if(data.type==='init')S.view=data;else{S.messages.push(data.e);if(S.messages.length>300)S.messages.shift();analyse()}preview?.(data)}
+ else if(type==='view'){
+  if(data.type==='init')S.view=data;
+  else if(data.type==='item'){
+   const v=S.view;v.messages.push(data.e);if(v.messages.length>300)v.messages.shift();
+   v.stats=data.stats;v.analysisStart=data.analysisStart;
+  }else return;
+  analyse();preview?.(data);
+ }
 }
 init();
