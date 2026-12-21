@@ -1,60 +1,14 @@
-// Рендерер чата/OBS. Музыкальный виджет обрабатывается отдельно и не получает чатовые сообщения.
+// Shared renderer for desktop preview and OBS widgets.
 const names={chat:"Чат",system:"Система",follow:"Отслеживание",subscribe:"Подписка",gift:"Подарочная подписка",reward:"Награда",donation:"Донат",raid:"Рейд",cheer:"Биты",like:"Лайк",other:"Другое"};
 const label=(v,lang)=>lang==="en"?v[0].toUpperCase()+v.slice(1):names[v]||v;
-function feed(root,mode){
-  const shadow=root.shadowRoot||root.attachShadow({mode:"open"});
-  shadow.replaceChildren();
-  let settings,o,records=[],timers=new Set();
-  const node=(p,t,c,s)=>{const n=document.createElement(t);n.className=c;if(s!=null)n.textContent=s;p.append(n);return n};
-  const css=node(shadow,"style",""),box=node(shadow,"div","feed");
-  function redraw(){
-    timers.forEach(clearTimeout);timers=new Set();box.replaceChildren();
-    if(mode==="music"){const t=settings.track;if(t)line({id:"m",type:"chat",source:t.kind,name:t.kind,text:t.title,roles:[],at:Date.now()});return}
-    records.forEach(line);
-  }
-  function line(e){
-    const music=mode==="music",event=mode==="events",system=e.type==="system";
-    if(music&&e.id!=="m")return;
-    if(!music&&(system?!o.system:event?!settings.filters[e.type]:e.type!=="chat"))return;
-    const left=o.life*1000-(Date.now()-e.at);
-    if(!music&&o.life&&left<=0)return;
-    const row=node(box,"div","message "+e.type+(e.highlight?" highlight":""));
-    row.dataset.source=e.source;
-    if(o.direction==="top")box.prepend(row);
-    if(o.time&&!music)node(row,"span","time",new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})+" ");
-    if(o.icon){
-      const icon=node(row,"span","icon",{Twitch:"TW",YouTube:"▶",DonationAlerts:"DA"}[e.source]||"SD");
-      icon.title=e.source;
-      icon.style.background={Twitch:"#8340ea",YouTube:"#de2936",DonationAlerts:"#e07519"}[e.source]||"#625ca9";
-    }
-    if(o.roles)for(const r of e.roles)node(row,"small","role",r+" ");
-    if(event&&!system)node(row,"b","event",label(e.type,settings.lang)+" · ");
-    const author=node(row,"b","author",e.name+": ");
-    if(o.colors&&e.color)author.style.color=e.color;
-    const body=node(row,"span","body");
-    for(const s of e.text.split(/(\s+)/)){
-      const src=settings.emo[s];
-      if(typeof src==="string"&&src.startsWith("https://cdn.")){const img=node(body,"img","emote");img.alt=s;img.src=src}else body.append(s);
-    }
-    if(box.childElementCount>100)(o.direction==="top"?box.lastChild:box.firstChild).remove();
-    if(!music&&o.life){
-      const later=(fn,ms)=>{const id=setTimeout(()=>{timers.delete(id);fn()},ms);timers.add(id)};
-      later(()=>{if(!row.isConnected)return;if(o.exit==="none")return row.remove();row.style.animation="none";void row.offsetWidth;row.style.animation=`${o.exit} ${o.speed}ms reverse both`;later(()=>row.remove(),o.speed)},left);
-    }
-  }
-  return m=>{
-    if(m.type==="item"){
-      if(mode==="music")return;
-      records.push(m.e);if(records.length>100)records.shift();line(m.e);return;
-    }
-    settings=m;o=m.styles[mode];
-    records=Array.isArray(m.messages)?m.messages.slice(-100):[];
-    const safeFont=String(o.font||"Segoe UI").replace(/["{};\\]/g,"");
-    css.textContent=`.feed{height:100%;display:flex;flex-direction:column;justify-content:${o.direction==="bottom"?"flex-end":"flex-start"};overflow:hidden;gap:.32em;font:${o.size}px/1.36 "${safeFont}",sans-serif;text-align:${o.align};color:${o.ink}} .message{flex:none;padding:.46em .7em;border-radius:.6em;overflow-wrap:anywhere;white-space:pre-wrap;background:${o.bg+Math.round(o.opacity*2.55).toString(16).padStart(2,"0")};animation:${o.enter} ${o.speed}ms both}.system,.time,.role{opacity:.72}.time,.role{font-size:.77em}.event{color:#ffbd75}.highlight{border-left:3px solid #a48aff}.icon{display:inline-block;font:bold .64em/1.6 sans-serif;color:white;border-radius:4px;padding:0 .32em;margin-right:.5em;vertical-align:middle}.emote{height:1.55em;vertical-align:middle}@keyframes slide{from{transform:translateY(.7em);opacity:0}}@keyframes fade{from{opacity:0}}@keyframes zoom{from{opacity:0;transform:scale(.75)}}\n${o.css||""}`;
-    const rootStyle=`${o.pageColor||"#151924"}${Math.round((o.pageOpacity??0)*2.55).toString(16).padStart(2,"0")}`;
-    box.style.backgroundColor=rootStyle;
-    box.style.backgroundImage=o.image?`linear-gradient(rgba(0,0,0,${1-(o.imageOpacity??100)/100}),rgba(0,0,0,${1-(o.imageOpacity??100)/100})),url("${String(o.image).replace(/["\\]/g,"")}")`:"none";
-    box.style.backgroundSize=o.imageSize||"cover";box.style.backgroundPosition=o.imagePosition||"center";box.style.backgroundRepeat="no-repeat";
-    redraw();
-  };
+function validBackground(src){if(typeof src!=="string"||!src||src.length>900000)return false;if(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/]+=*$/i.test(src))return true;try{const u=new URL(src);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&['cdn.7tv.app','cdn.betterttv.net','cdn.frankerfacez.com'].includes(u.hostname)}catch{return false}}
+function feed(root,mode,moderate){
+ const shadow=root.shadowRoot||root.attachShadow({mode:'open'});shadow.replaceChildren();let settings,o,records=[];const timers=new Set();
+ const node=(p,t,c,s)=>{const n=document.createElement(t);n.className=c;if(s!=null)n.textContent=s;p.append(n);return n};
+ const css=node(shadow,'style',''),frame=node(shadow,'div','frame'),image=node(frame,'div','background'),box=node(frame,'div','feed');
+ function dispose(){timers.forEach(clearTimeout);timers.clear()}function redraw(){dispose();box.replaceChildren();if(mode==='music'){const t=settings.track;if(t)line({id:'m',type:'chat',source:t.kind,name:t.kind,text:t.title,roles:[],at:Date.now()});return}records.forEach(line)}
+ function controls(row,e){if(!moderate||mode!=='chat'||!settings.moderation||!e.canModerate||e.type!=='chat'||e.source!=='Twitch')return;const tools=node(row,'div','moderation'),en=settings.lang==='en';function action(key,title){const b=node(tools,'button',key,title);b.type='button';b.onclick=async()=>{if(tools.inert)return;tools.inert=true;try{await moderate(e.id,key,key==='timeout'?Number(duration.value):undefined)}finally{tools.inert=false}}}action('delete',en?'Delete':'Удалить');const duration=node(tools,'select','duration');for(const seconds of settings.durations){const d=seconds>=86400?[en?'d':'д',86400]:seconds>=3600?[en?'h':'ч',3600]:seconds>=60?[en?'min':'мин',60]:[en?'s':'с',1];const option=node(duration,'option','',seconds/d[1]+' '+d[0]);option.value=String(seconds)}duration.value='600';action('timeout',en?'Timeout':'Таймаут');action('ban',en?'Ban':'Бан')}
+ function line(e){const music=mode==='music',event=mode==='events',system=e.type==='system';if(music&&e.id!=='m')return;if(!music&&(system?!o.system:event?!settings.filters[e.type]:e.type!=='chat'))return;const left=o.life*1000-(Date.now()-e.at);if(!music&&o.life&&left<=0)return;const row=node(box,'div','message '+e.type+(e.highlight?' highlight':''));row.dataset.source=e.source;if(o.direction==='top')box.prepend(row);if(o.time&&!music)node(row,'span','time',new Date(e.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+' ');if(o.icon){const icon=node(row,'span','icon',{Twitch:'TW',YouTube:'▶',DonationAlerts:'DA'}[e.source]||'SD');icon.title=e.source;icon.style.background={Twitch:'#8340ea',YouTube:'#de2936',DonationAlerts:'#e07519'}[e.source]||'#625ca9'}if(o.roles)for(const r of e.roles)node(row,'small','role',r+' ');if(event&&!system)node(row,'b','event',label(e.type,settings.lang)+' · ');const author=node(row,'b','author',e.name+': ');if(o.colors&&e.color)author.style.color=e.color;const body=node(row,'span','body');for(const s of e.text.split(/(\s+)/)){const src=settings.emo[s];if(typeof src==='string'&&src.startsWith('https://cdn.')){const img=node(body,'img','emote');img.alt=s;img.src=src}else body.append(s)}controls(row,e);if(box.childElementCount>100)(o.direction==='top'?box.lastChild:box.firstChild).remove();if(!music&&o.life){const later=(fn,ms)=>{const id=setTimeout(()=>{timers.delete(id);fn()},ms);timers.add(id)};later(()=>{if(!row.isConnected)return;if(o.exit==='none')return row.remove();row.style.animation='none';void row.offsetWidth;row.style.animation=`${o.exit} ${o.speed}ms reverse both`;later(()=>row.remove(),o.speed)},left)}}
+ return m=>{if(m.type==='item'){if(mode==='music')return;records.push(m.e);if(records.length>100)records.shift();line(m.e);return}settings=m;o=m.styles[mode];records=Array.isArray(m.messages)?m.messages.slice(-100):[];const safeFont=String(o.font||'Segoe UI').replace(/["{};\\]/g,'');const fraction=n=>Math.min(100,Math.max(0,Number(n)||0))/100;const color=(hex,n)=>hex+Math.round(255*fraction(n)).toString(16).padStart(2,'0');css.textContent=`.frame{height:100%;position:relative;isolation:isolate}.background{position:absolute;inset:0;z-index:-1;background-repeat:no-repeat;pointer-events:none}.feed{height:100%;display:flex;flex-direction:column;justify-content:${o.direction==='bottom'?'flex-end':'flex-start'};overflow:hidden;gap:.32em;font:${o.size}px/1.36 "${safeFont}",sans-serif;text-align:${o.align};color:${o.ink}}.message{flex:none;padding:.46em .7em;border-radius:.6em;overflow-wrap:anywhere;white-space:pre-wrap;background:${color(o.bg,o.opacity)};animation:${o.enter} ${o.speed}ms both}.system,.time,.role{opacity:.72}.time,.role{font-size:.77em}.event{color:#ffbd75}.highlight{border-left:3px solid #a48aff}.icon{display:inline-block;font:bold .64em/1.6 sans-serif;color:white;border-radius:4px;padding:0 .32em;margin-right:.5em;vertical-align:middle}.emote{height:1.55em;vertical-align:middle}.moderation{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}.moderation button,.moderation select{cursor:pointer;border:1px solid #6e7695;border-radius:5px;background:#252b40;color:white;font:13px system-ui;padding:3px 8px}@keyframes slide{from{transform:translateY(.7em);opacity:0}}@keyframes fade{from{opacity:0}}@keyframes zoom{from{opacity:0;transform:scale(.75)}}\n${o.css||''}`;frame.style.backgroundColor=color(o.pageColor||'#151924',o.pageOpacity??0);image.style.opacity=String(fraction(o.imageOpacity??100));image.style.backgroundImage=validBackground(o.image)?`url("${o.image.replace(/["\\\r\n]/g,'')}")`:'none';image.style.backgroundSize=o.imageSize||'cover';image.style.backgroundPosition=o.imagePosition||'center';redraw()};
+ feed.dispose=dispose;return feed;
 }
